@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>無線LAN設計シミュレータ</title>
+<meta name="claude:search" content="高校の情報Ⅰの授業で使う、無線LANの置き場所を考えるシミュレータです。家庭の間取りでONUの位置を選んだり、架空のオフィスにアクセスポイントやプリンタ、ファイルサーバをドラッグで置いたりして、壁や家具で電波がどう弱まるかを色分けの地図で確かめます。電波のヒートマップ、Wi-Fiの届く範囲を調べる教材です。">
+<style>
+:root{
+  --navy:#0E3B43; --teal:#1F8A70; --mint:#CDE9DF; --pale:#EEF5F3; --amber:#F2A541; --red:#D9534F;
+  --ink:#1F2A2E; --gray:#6B7B80; --line:#D5E2DE;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:"BIZ UDPGothic","BIZ UDPゴシック","Meiryo","Hiragino Sans",sans-serif;color:var(--ink);background:#fff;-webkit-text-size-adjust:100%}
+header{background:var(--navy);color:#fff;padding:12px 20px;display:flex;align-items:center;gap:20px;flex-wrap:wrap}
+header h1{font-size:20px;margin:0;font-weight:700;letter-spacing:.02em}
+.tabs{display:flex;gap:8px;flex-wrap:wrap}
+.tab{border:1px solid var(--mint);background:transparent;color:#fff;padding:8px 16px;border-radius:20px;font-size:15px;cursor:pointer;font-family:inherit}
+.tab.on{background:var(--amber);border-color:var(--amber);color:var(--navy);font-weight:700}
+main{padding:16px 20px 40px;max-width:1500px;margin:0 auto}
+.panel{display:none}
+.panel.on{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(320px,1fr);gap:20px;align-items:start}
+#p-office.panel.on{grid-template-columns:minmax(0,2.1fr) minmax(300px,1fr)}
+@media (max-width:1000px){.panel.on,#p-office.panel.on{grid-template-columns:1fr}}
+.stage{background:var(--pale);border-radius:12px;padding:12px}
+canvas{width:100%;height:auto;display:block;touch-action:none;background:#fff;border-radius:8px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;margin-top:10px;align-items:center}
+.sw{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:4px}
+.side{display:flex;flex-direction:column;gap:14px}
+.box{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:#fff}
+.box h2{font-size:17px;margin:0 0 10px;color:var(--navy);display:flex;align-items:center;gap:8px}
+.num{display:inline-flex;width:26px;height:26px;border-radius:50%;background:var(--teal);color:#fff;align-items:center;justify-content:center;font-size:14px;flex:none}
+.q{font-size:15px;line-height:1.6;margin:0 0 10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
+button.btn{font-family:inherit;font-size:15px;padding:8px 14px;border-radius:8px;border:1px solid var(--teal);background:#fff;color:var(--teal);cursor:pointer}
+button.btn.pri{background:var(--teal);color:#fff}
+button.btn.sel{background:var(--navy);border-color:var(--navy);color:#fff}
+button.btn:disabled{opacity:.4;cursor:default}
+select{font-family:inherit;font-size:15px;padding:6px;border-radius:6px;border:1px solid var(--line)}
+label.chk{font-size:15px;display:flex;gap:6px;align-items:center;cursor:pointer}
+table.cov{width:100%;border-collapse:collapse;font-size:14px}
+table.cov td{padding:4px 2px;border-bottom:1px solid var(--pale)}
+.bar{height:10px;border-radius:5px;background:var(--pale);overflow:hidden;min-width:80px}
+.bar>i{display:block;height:100%}
+.msg{font-size:14px;line-height:1.6;padding:8px 10px;border-radius:8px;margin-top:8px}
+.ok{background:#E3F4EC;color:#145C49}.ng{background:#FBE7E6;color:#8A2421}.mid{background:#FDF1DE;color:#7A4D0B}
+.note{font-size:13px;color:var(--gray);line-height:1.6}
+details{font-size:14px;line-height:1.7}
+details summary{cursor:pointer;color:var(--teal);font-weight:700}
+ul.res{list-style:none;padding:0;margin:0;font-size:14px;line-height:1.6}
+ul.res li{padding:8px 10px;border-radius:8px;margin-bottom:6px}
+.cost{font-size:22px;font-weight:700;color:var(--navy)}
+.small{font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1>無線LAN設計シミュレータ</h1>
+  <div class="tabs">
+    <button class="tab on" data-p="home">① 家庭内LAN（教科書 問題2）</button>
+    <button class="tab" data-p="office">② オフィスのネットワーク設計</button>
+  </div>
+</header>
+<main>
+
+<!-- ================= 家庭 ================= -->
+<section class="panel on" id="p-home">
+  <div class="stage">
+    <canvas id="cvHome" width="600" height="760"></canvas>
+    <div class="legend" id="lgHome"></div>
+    <p class="note">機器や家具は、指やマウスでドラッグして動かせます。教科書 p.109 問題2 の間取りをもとに作成した図です。電波の強さは、距離と壁の材質から計算した目安です。</p>
+  </div>
+  <div class="side">
+    <div class="box">
+      <h2><span class="num">1</span>無線LAN内蔵ONUをどこにつなぐ？</h2>
+      <p class="q">スマートフォンを<b>どの部屋でも</b>使えるようにしたい。光コンセントAとBのどちらにつなぐとよいだろうか。</p>
+      <div class="row">
+        <button class="btn sel" id="hA">Aにつなぐ</button>
+        <button class="btn" id="hB">Bにつなぐ</button>
+        <label class="chk"><input type="checkbox" id="hHeat" checked>電波の強さを表示</label>
+      </div>
+      <table class="cov" id="hCov"></table>
+      <div id="hVerdict"></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="hRep">中継機を使ってみる（発展）</label></div>
+      <div id="hRepMsg" class="note"></div>
+    </div>
+    <div class="box">
+      <h2><span class="num">2</span>どの差し口につなぐ？</h2>
+      <p class="q">無線LAN内蔵ONUの差し口は「LAN1」「LAN2」「WAN」の3つ。ケーブルをどこにつなぐか選ぼう。</p>
+      <div class="row small">光コンセント → <select id="pOpt"><option value="">選ぶ</option><option>LAN1</option><option>LAN2</option><option>WAN</option></select></div>
+      <div class="row small">パソコン → <select id="pPc"><option value="">選ぶ</option><option>LAN1</option><option>LAN2</option><option>WAN</option></select></div>
+      <div class="row small" id="pPrRow">プリンタ（有線のとき） → <select id="pPr"><option value="">選ぶ</option><option>LAN1</option><option>LAN2</option><option>WAN</option></select></div>
+      <div class="row"><button class="btn pri" id="pChk">確かめる</button></div>
+      <div id="pMsg"></div>
+    </div>
+    <div class="box">
+      <h2><span class="num">3</span>プリンタは有線？無線？</h2>
+      <div class="row">
+        <button class="btn sel" id="prW">ケーブルでつなぐ</button>
+        <button class="btn" id="prR">無線でつなぐ</button>
+      </div>
+      <div id="prMsg" class="msg mid"></div>
+      <p class="q small">プリンタやスマートフォン、家具を動かして、メリットとデメリットをグループで話し合おう。</p>
+      <details><summary>考えるヒント</summary>
+        <p>ケーブル：通信が速く安定している／ケーブルが届く場所にしか置けない・配線がじゃま<br>無線：家のどこにでも置ける・スマホから印刷しやすい／壁や家具で電波が弱いと不安定になる・設定や安全対策が必要</p>
+      </details>
+    </div>
+    <div class="box">
+      <h2>家具を置くとどうなる？</h2>
+      <p class="q small">スチール製の棚は電波を反射し、木の棚はあまり邪魔をしない（教科書 p.109 COLUMN）。</p>
+      <div class="row">
+        <button class="btn" id="fRot1">スチール棚を回転</button>
+        <button class="btn" id="fRot2">木の棚を回転</button>
+        <button class="btn" id="hReset">最初に戻す</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= オフィス ================= -->
+<section class="panel" id="p-office">
+  <div class="stage">
+    <canvas id="cvOffice" width="1100" height="760"></canvas>
+    <div class="legend" id="lgOffice"></div>
+    <p class="note">アクセスポイントや機器は、ドラッグして動かせます。下の「置き場所トレイ」の機器を、間取りの中へ運んでください。アクセスポイントをタップして選び、「選んだものを外す」で取り除けます。</p>
+  </div>
+  <div class="side">
+    <div class="box">
+      <h2>設計の条件</h2>
+      <p class="q small">・社員が使う部屋と、来客の入る受付・応接室・会議室、廊下で、電波の届かない場所をなくす（サーバ室・倉庫は除く）<br>・アクセスポイントは1台3万円。予算は15万円まで<br>・プリンタ、スキャナ、ファイルサーバを、使いやすく安全な場所に置く</p>
+      <div class="row">
+        <button class="btn pri" id="oAdd">＋ アクセスポイントを追加</button>
+        <button class="btn" id="oDel" disabled>選んだものを外す</button>
+      </div>
+      <div class="row"><span>費用：</span><span class="cost" id="oCost">0円</span><span class="small" id="oCount"></span></div>
+      <div class="row"><label class="chk"><input type="checkbox" id="oHeat" checked>電波の強さを表示</label>
+        <label class="chk"><input type="checkbox" id="oGap" checked>届かない場所を強調</label></div>
+    </div>
+    <div class="box">
+      <h2>部屋ごとの電波の届き方</h2>
+      <table class="cov" id="oCov"></table>
+    </div>
+    <div class="box">
+      <h2>設計をチェック</h2>
+      <div class="row"><button class="btn pri" id="oChk">チェックする</button><button class="btn" id="oReset">最初に戻す</button></div>
+      <ul class="res" id="oRes"></ul>
+      <details><summary>話し合いのヒント</summary>
+        <p>・ファイルサーバには会社の大切なデータが入っている。だれが近づける場所だろうか？<br>・来客が入る部屋に、プリンタやスキャナを置くと何が困るだろうか？<br>・来客にもWi-Fiを使ってもらうとき、社員用のネットワークと同じでよいだろうか？（Theory 43へ）</p>
+      </details>
+      <details><summary>先生用：設計の例を表示</summary>
+        <div class="row"><button class="btn" id="oExample">例を間取りに置く</button></div>
+        <p class="note">正解は1つではありません。理由（電波・安全・使いやすさ・費用）を説明できるかを大切にしてください。</p>
+      </details>
+    </div>
+  </div>
+</section>
+</main>
+
+<script>
+"use strict";
+/* ---------- 共通：電波モデル ---------- */
+const MAT = {
+  concrete:{name:"コンクリート",loss:18,color:"#3E4A4E",w:7},
+  drywall:{name:"石こうボードの壁",loss:5,color:"#8C9A9E",w:4},
+  glass:{name:"ガラス",loss:3,color:"#6CC3E0",w:4},
+  door:{name:"ドア（木）",loss:3,color:"#B08850",w:3},
+  bath:{name:"浴室の壁",loss:10,color:"#5E6C70",w:5},
+  steeldoor:{name:"鉄の扉",loss:10,color:"#2F4F8F",w:4},
+  steel:{name:"スチール棚・キャビネット",loss:12,color:"#2F4F8F",w:9},
+  wood:{name:"木の棚",loss:2,color:"#C49A6C",w:9}
+};
+const LV = [ {min:-55,name:"強い",c:[31,138,112]}, {min:-67,name:"良好",c:[142,203,120]}, {min:-75,name:"弱い",c:[242,190,65]}, {min:-999,name:"圏外",c:[217,83,79]} ];
+function level(v){ for(let i=0;i<LV.length;i++) if(v>=LV[i].min) return i; return 3; }
+function segX(ax,ay,bx,by,cx,cy,dx,dy){
+  const d=(ax-bx)*(cy-dy)-(ay-by)*(cx-dx); if(Math.abs(d)<1e-12) return false;
+  const t=((ax-cx)*(cy-dy)-(ay-cy)*(cx-dx))/d, u=-((ax-bx)*(ay-cy)-(ay-by)*(ax-cx))/d;
+  return t>0&&t<1&&u>0&&u<1;
+}
+function rssi(tx,x,y,walls,P0){
+  const d=Math.max(Math.hypot(tx.x-x,tx.y-y),0.5); let L=0;
+  for(const w of walls){ if(segX(tx.x,tx.y,x,y,w.x1,w.y1,w.x2,w.y2)) L+=MAT[w.m].loss; }
+  return P0-28*Math.log10(d)-L;
+}
+function legendHTML(mats){
+  let h=LV.map(l=>`<span><span class="sw" style="background:rgb(${l.c})"></span>${l.name}</span>`).join("");
+  h+=mats.map(m=>`<span><span class="sw" style="background:${MAT[m].color}"></span>${MAT[m].name}</span>`).join("");
+  return h;
+}
+function canvasPoint(cv,e){ const r=cv.getBoundingClientRect(); return {x:(e.clientX-r.left)*cv.width/r.width, y:(e.clientY-r.top)*cv.height/r.height}; }
+function roundRect(g,x,y,w,h,r){ g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r); g.arcTo(x,y+h,x,y,r); g.arcTo(x,y,x+w,y,r); g.closePath(); }
+function badge(g,x,y,label,fill,txt="#fff",sel=false,fs=15){
+  g.font=`bold ${fs}px 'BIZ UDPGothic','Meiryo',sans-serif`; const w=g.measureText(label).width+fs*1.2, h=fs*1.75;
+  roundRect(g,x-w/2,y-h/2,w,h,8); g.fillStyle=fill; g.fill();
+  g.lineWidth=sel?4:1.5; g.strokeStyle=sel?"#F2A541":"#fff"; g.stroke();
+  g.fillStyle=txt; g.textAlign="center"; g.textBaseline="middle"; g.fillText(label,x,y+1);
+  return {w,h};
+}
+function bars(g,x,y,lv){
+  const n=[4,3,2,0][lv]; const col=lv===3?"#D9534F":(lv===2?"#C98A12":"#1F8A70");
+  for(let i=0;i<4;i++){ g.fillStyle=i<n?col:"#C9D3D6"; g.fillRect(x+i*6,y-(i+1)*4,4,(i+1)*4); }
+  if(n===0){ g.strokeStyle="#D9534F"; g.lineWidth=2; g.beginPath(); g.moveTo(x-1,y-14); g.lineTo(x+23,y+1); g.stroke(); }
+}
+function covRows(el,rows){
+  el.innerHTML=rows.map(r=>{
+    const col=r.pct>=95?"#1F8A70":(r.pct>=70?"#F2A541":"#D9534F");
+    return `<tr><td style="width:7.5em">${r.name}${r.ref?'<span class="note">（参考）</span>':''}</td><td><div class="bar"><i style="width:${r.pct}%;background:${col}"></i></div></td><td style="width:3.5em;text-align:right">${r.pct}%</td></tr>`;
+  }).join("");
+}
+
+/* =========================================================
+   家庭内LAN（教科書 問題2 の間取りをもとに作成）
+   座標は教科書図のピクセル値を S[m/px] で換算
+   ========================================================= */
+(function(){
+const cv=document.getElementById("cvHome"), g=cv.getContext("2d");
+const S=0.0215, OX=22, OY=80;               // 図の原点
+const PPM=72, MX=40, MY=40;                   // 描画：1m=72px
+const m=(px,py)=>({x:(px-OX)*S,y:(py-OY)*S});
+const toC=p=>({x:MX+p.x*PPM,y:MY+p.y*PPM});
+const toM=p=>({x:(p.x-MX)/PPM,y:(p.y-MY)/PPM});
+const W=[];
+function w(a,b,c,d,mt){ const p=m(a,b),q=m(c,d); W.push({x1:p.x,y1:p.y,x2:q.x,y2:q.y,m:mt}); }
+w(22,80,160,80,"concrete"); w(160,80,215,80,"door"); w(215,80,330,80,"concrete");
+w(330,80,330,525,"concrete"); w(22,525,330,525,"concrete"); w(22,80,22,525,"concrete");
+w(155,80,155,130,"drywall"); w(155,130,170,130,"drywall");
+w(220,80,220,160,"drywall"); w(220,160,220,190,"door"); w(220,190,220,228,"drywall"); w(220,228,220,262,"door"); w(220,262,220,268,"drywall");
+w(220,200,330,200,"bath"); w(220,268,330,268,"drywall");
+w(22,350,140,350,"drywall"); w(140,350,180,350,"door"); w(180,350,300,350,"drywall"); w(300,350,330,350,"door");
+w(185,350,185,525,"drywall");
+const ROOMS=[
+  {name:"LDK",rects:[[22,80,220,350],[220,268,330,350]],lab:[105,230]},
+  {name:"洋室（左）",rects:[[22,350,185,525]],lab:[103,440]},
+  {name:"洋室（右）",rects:[[185,350,330,525]],lab:[258,440]},
+  {name:"浴室",rects:[[220,80,330,200]],lab:[275,140],ref:true},
+  {name:"トイレ",rects:[[220,200,330,268]],lab:[275,234],ref:true},
+].map(r=>({...r,rects:r.rects.map(([a,b,c,d])=>{const p=m(a,b),q=m(c,d);return [p.x,p.y,q.x,q.y];}), lab:m(...r.lab)}));
+const OUT={A:m(128,108),B:m(204,374)};
+const P0=-38;
+const HW=(330-22)*S, HH=(525-80)*S;
+let st;
+function init(){
+  st={onu:"A", heat:true, rep:false, printerWired:true, sel:null,
+    items:{
+      phone1:{...m(80,200),label:"スマホ1",kind:"phone"},
+      phone2:{...m(80,480),label:"スマホ2",kind:"phone"},
+      phone3:{...m(275,490),label:"スマホ3",kind:"phone"},
+      pc:{...m(60,300),label:"パソコン",kind:"pc"},
+      printer:{...m(150,490),label:"プリンタ",kind:"printer"},
+      steel:{...m(250,320),label:"",kind:"furn",mat:"steel",len:1.6,rot:0},
+      wood:{...m(60,140),label:"",kind:"furn",mat:"wood",len:1.6,rot:1},
+      rep:{...m(185,300),label:"中継機",kind:"rep"}
+    }};
+}
+init();
+function furnWalls(){
+  const out=[];
+  for(const k of ["steel","wood"]){ const f=st.items[k]; const h=f.len/2;
+    if(f.rot===0) out.push({x1:f.x-h,y1:f.y,x2:f.x+h,y2:f.y,m:f.mat}); else out.push({x1:f.x,y1:f.y-h,x2:f.x,y2:f.y+h,m:f.mat}); }
+  return out;
+}
+function onuPos(){ const o=OUT[st.onu]; return {x:o.x+(st.onu==="A"?0.0:0.0),y:o.y}; }
+function txList(walls){
+  const list=[{...onuPos(),P0}];
+  let repOK=null;
+  if(st.rep){ const r=st.items.rep; const v=rssi(list[0],r.x,r.y,walls,P0); repOK=v>=-67; if(repOK) list.push({x:r.x,y:r.y,P0}); st.repV=v; }
+  st.repOK=repOK; return list;
+}
+function sig(x,y,walls,txs){ let b=-999; for(const t of txs){ b=Math.max(b,rssi(t,x,y,walls,t.P0)); } return b; }
+let heatCache=null;
+function compute(){
+  const walls=W.concat(furnWalls()); const txs=txList(walls); const cell=0.12;
+  const nx=Math.ceil(HW/cell), ny=Math.ceil(HH/cell);
+  const img=g.createImageData(Math.round(HW*PPM),Math.round(HH*PPM));
+  const grid=new Float32Array(nx*ny);
+  for(let i=0;i<nx;i++)for(let j=0;j<ny;j++){ grid[j*nx+i]=sig((i+.5)*cell,(j+.5)*cell,walls,txs); }
+  const iw=img.width, ih=img.height;
+  for(let y=0;y<ih;y++)for(let x=0;x<iw;x++){
+    const i=Math.min(nx-1,Math.floor(x/PPM/cell)), j=Math.min(ny-1,Math.floor(y/PPM/cell));
+    const c=LV[level(grid[j*nx+i])].c, k=(y*iw+x)*4; img.data[k]=c[0];img.data[k+1]=c[1];img.data[k+2]=c[2];img.data[k+3]=95;
+  }
+  const rows=ROOMS.map(r=>{ let n=0,ok=0;
+    for(const [x0,y0,x1,y1] of r.rects){ for(let x=x0+.1;x<x1;x+=.2)for(let y=y0+.1;y<y1;y+=.2){ n++; if(sig(x,y,walls,txs)>=-67) ok++; } }
+    return {name:r.name,pct:Math.round(100*ok/n),ref:r.ref}; });
+  heatCache={img,walls,txs,rows};
+}
+function draw(){
+  g.clearRect(0,0,cv.width,cv.height); g.fillStyle="#fff"; g.fillRect(0,0,cv.width,cv.height);
+  const c0=toC({x:0,y:0});
+  if(st.heat){ const off=document.createElement("canvas"); off.width=heatCache.img.width; off.height=heatCache.img.height; off.getContext("2d").putImageData(heatCache.img,0,0); g.drawImage(off,c0.x,c0.y); }
+  // 部屋名
+  g.font="bold 18px 'BIZ UDPGothic','Meiryo',sans-serif"; g.textAlign="center"; g.textBaseline="middle"; g.fillStyle="#1F2A2E";
+  for(const r of ROOMS){ const p=toC(r.lab); g.fillText(r.name.replace("（左）","").replace("（右）",""),p.x,p.y); }
+  const gk=toC(m(186,104)); g.font="14px 'BIZ UDPGothic','Meiryo',sans-serif"; g.fillText("玄関",gk.x,gk.y);
+  // 壁
+  for(const wl of W){ const a=toC({x:wl.x1,y:wl.y1}), b=toC({x:wl.x2,y:wl.y2}); g.strokeStyle=MAT[wl.m].color; g.lineWidth=MAT[wl.m].w; g.lineCap="square"; g.beginPath(); g.moveTo(a.x,a.y); g.lineTo(b.x,b.y); g.stroke(); }
+  // 家具
+  for(const f of furnWalls()){ const a=toC({x:f.x1,y:f.y1}), b=toC({x:f.x2,y:f.y2}); g.strokeStyle=MAT[f.m].color; g.lineWidth=14; g.lineCap="butt"; g.beginPath(); g.moveTo(a.x,a.y); g.lineTo(b.x,b.y); g.stroke();
+    const mid=toC(st.items[f.m==="steel"?"steel":"wood"]); g.font="bold 12px sans-serif"; g.fillStyle="#fff"; g.fillText(f.m==="steel"?"スチール棚":"木の棚",mid.x,mid.y+ (st.items[f.m==="steel"?"steel":"wood"].rot? 0:0)); }
+  // 光コンセント
+  for(const k of ["A","B"]){ const p=toC(OUT[k]); g.fillStyle="#F2C200"; g.fillRect(p.x-11,p.y-11,22,22); g.fillStyle="#1F2A2E"; g.font="bold 18px sans-serif"; g.fillText(k,p.x+ (k==="A"?0:24),p.y+(k==="A"?26:0)); }
+  // 配線
+  const onu=toC(onuPos());
+  const pc=toC(st.items.pc), pr=toC(st.items.printer);
+  g.setLineDash([7,5]); g.strokeStyle="#0E3B43"; g.lineWidth=2.5;
+  g.beginPath(); g.moveTo(onu.x,onu.y); g.lineTo(pc.x,pc.y); g.stroke();
+  if(st.printerWired){ g.beginPath(); g.moveTo(onu.x,onu.y); g.lineTo(pr.x,pr.y); g.stroke(); }
+  g.setLineDash([]);
+  // ONU
+  badge(g,onu.x+ (st.onu==="A"?0:0),onu.y-30,"無線LAN内蔵ONU","#0E3B43");
+  // 中継機
+  if(st.rep){ const r=toC(st.items.rep); badge(g,r.x,r.y,"中継機",st.repOK?"#1F8A70":"#8C9A9E","#fff",st.sel==="rep"); }
+  // 機器
+  for(const k of ["pc","printer","phone1","phone2","phone3"]){
+    const it=st.items[k], p=toC(it);
+    const col=k==="pc"?"#3C6E8F":(k==="printer"?"#6B5BA8":"#F2A541");
+    const tc=k.startsWith("phone")?"#0E3B43":"#fff";
+    const b=badge(g,p.x,p.y,it.label,col,tc,st.sel===k);
+    if(k.startsWith("phone")||(k==="printer"&&!st.printerWired)){ const v=sig(it.x,it.y,heatCache.walls,heatCache.txs); bars(g,p.x+b.w/2+6,p.y+8,level(v)); }
+  }
+}
+function updatePanel(){
+  covRows(document.getElementById("hCov"),heatCache.rows);
+  const main=heatCache.rows.filter(r=>!r.ref); const all=main.every(r=>r.pct>=90);
+  const weak=main.filter(r=>r.pct<90).map(r=>r.name);
+  document.getElementById("hVerdict").innerHTML= all
+    ? `<div class="msg ok">LDKと2つの洋室の、ほぼ全体で電波が良好です。</div>`
+    : `<div class="msg ng">${weak.join("・")}に、電波が弱い場所が残っています。</div>`;
+  const rm=document.getElementById("hRepMsg");
+  if(st.rep){ rm.innerHTML = st.repOK ? "中継機は親機（ONU）の電波を受けて、電波を広げています。ただし中継すると通信の速さは落ちやすくなります。" : `<span style="color:#D9534F">中継機の場所まで親機の電波が十分に届いていないため、中継できません。親機と電波の弱い部屋の間に置いてみよう。</span>`; }
+  else rm.textContent="";
+  const pr=st.items.printer; const prm=document.getElementById("prMsg");
+  if(st.printerWired){ const d=Math.hypot(pr.x-onuPos().x,pr.y-onuPos().y)*1.3; prm.className="msg mid"; prm.innerHTML=`ケーブルの長さの目安：約${d.toFixed(1)}m（壁に沿って配線するとこれくらい）。ONUから遠いほど、長いケーブルが必要になります。`; document.getElementById("pPrRow").style.display=""; }
+  else { const v=sig(pr.x,pr.y,heatCache.walls,heatCache.txs); const lv=level(v); prm.className="msg "+(lv<=1?"ok":(lv===2?"mid":"ng")); prm.innerHTML=`プリンタの場所の電波：<b>${LV[lv].name}</b>。${lv<=1?"無線で印刷できそうです。":"このままでは印刷が途切れたり、つながらなかったりするかもしれません。"}`; document.getElementById("pPrRow").style.display="none"; }
+}
+let raf=0; function refresh(){ if(raf) return; raf=requestAnimationFrame(()=>{ raf=0; compute(); draw(); updatePanel(); }); }
+// ドラッグ
+let drag=null;
+function hit(p){
+  const keys=["phone1","phone2","phone3","pc","printer"].concat(st.rep?["rep"]:[]).concat(["steel","wood"]);
+  for(const k of keys){ const c=toC(st.items[k]); if(Math.abs(p.x-c.x)<48&&Math.abs(p.y-c.y)<20) return k; }
+  return null;
+}
+cv.addEventListener("pointerdown",e=>{ const p=canvasPoint(cv,e); const k=hit(p); if(k){ drag=k; st.sel=k; cv.setPointerCapture(e.pointerId); refresh(); } });
+cv.addEventListener("pointermove",e=>{ if(!drag) return; const q=toM(canvasPoint(cv,e)); const it=st.items[drag]; it.x=Math.min(HW-.15,Math.max(.15,q.x)); it.y=Math.min(HH-.15,Math.max(.15,q.y)); refresh(); });
+cv.addEventListener("pointerup",()=>{ drag=null; });
+// ボタン
+const hA=document.getElementById("hA"), hB=document.getElementById("hB");
+function setOnu(k){ st.onu=k; hA.classList.toggle("sel",k==="A"); hB.classList.toggle("sel",k==="B"); refresh(); }
+hA.onclick=()=>setOnu("A"); hB.onclick=()=>setOnu("B");
+document.getElementById("hHeat").onchange=e=>{ st.heat=e.target.checked; refresh(); };
+document.getElementById("hRep").onchange=e=>{ st.rep=e.target.checked; refresh(); };
+const prW=document.getElementById("prW"), prR=document.getElementById("prR");
+prW.onclick=()=>{ st.printerWired=true; prW.classList.add("sel"); prR.classList.remove("sel"); refresh(); };
+prR.onclick=()=>{ st.printerWired=false; prR.classList.add("sel"); prW.classList.remove("sel"); refresh(); };
+document.getElementById("fRot1").onclick=()=>{ st.items.steel.rot^=1; refresh(); };
+document.getElementById("fRot2").onclick=()=>{ st.items.wood.rot^=1; refresh(); };
+document.getElementById("hReset").onclick=()=>{ const keep={onu:st.onu}; init(); st.onu=keep.onu; document.getElementById("hRep").checked=false; prW.onclick(); setOnu(st.onu); };
+document.getElementById("pChk").onclick=()=>{
+  const o=document.getElementById("pOpt").value, pc=document.getElementById("pPc").value, pr=document.getElementById("pPr").value;
+  const el=document.getElementById("pMsg");
+  if(!o||!pc||(st.printerWired&&!pr)){ el.innerHTML='<div class="msg mid">すべてのケーブルの差し口を選んでから確かめよう。</div>'; return; }
+  const used=[o,pc].concat(st.printerWired?[pr]:[]);
+  if(new Set(used).size!==used.length){ el.innerHTML='<div class="msg ng">1つの差し口には、ケーブルを1本しかつなげません。</div>'; return; }
+  let h="";
+  h+= o==="WAN" ? '<div class="msg ok">光コンセント → WAN：正解。WANは外側（インターネット側）につなぐ差し口です。</div>' : '<div class="msg ng">光コンセントは外のネットワーク（インターネット）につながっています。外側につなぐ差し口はどれだろう？</div>';
+  h+= pc!=="WAN" ? `<div class="msg ok">パソコン → ${pc}：正解。LANは家の中の機器をつなぐ差し口です。</div>` : '<div class="msg ng">パソコンは家の中（LAN）の機器です。</div>';
+  if(st.printerWired) h+= pr!=="WAN" ? `<div class="msg ok">プリンタ → ${pr}：正解。</div>` : '<div class="msg ng">プリンタも家の中の機器です。</div>';
+  el.innerHTML=h;
+};
+document.getElementById("lgHome").innerHTML=legendHTML(["concrete","drywall","bath","door","steel","wood"]);
+refresh();
+window.__home={st,refresh,setOnu,heat:()=>heatCache};
+})();
+
+/* =========================================================
+   オフィス（架空の間取り）  1m = 42px
+   ========================================================= */
+(function(){
+const cv=document.getElementById("cvOffice"), g=cv.getContext("2d");
+const PPM=42, MX=50, MY=30, FW=24, FH=15, TRAY_Y=FH+1.5;
+const toC=p=>({x:MX+p.x*PPM,y:MY+p.y*PPM}), toM=p=>({x:(p.x-MX)/PPM,y:(p.y-MY)/PPM});
+const W=[]; const w=(a,b,c,d,mt)=>W.push({x1:a,y1:b,x2:c,y2:d,m:mt});
+w(0,0,24,0,"concrete"); w(24,0,24,15,"concrete"); w(0,15,24,15,"concrete"); w(0,0,0,1.5,"concrete"); w(0,1.5,0,3,"glass"); w(0,3,0,15,"concrete");
+for(const x of [4,9,15,19]) w(x,0,x,5,"drywall");
+w(4,5,6,5,"drywall"); w(6,5,7,5,"door"); w(7,5,9,5,"drywall");
+w(9,5,15,5,"glass"); w(15,5,19,5,"glass");
+w(19,5,20,5,"drywall"); w(20,5,21,5,"door"); w(21,5,24,5,"drywall");
+w(0,7,2,7,"drywall"); w(4,7,10,7,"drywall"); w(12,7,15,7,"drywall");
+w(15,7,16,7,"concrete"); w(16,7,17,7,"steeldoor"); w(17,7,18.5,7,"concrete");
+w(18.5,7,20,7,"drywall"); w(20,7,21.5,7,"door"); w(21.5,7,24,7,"drywall");
+w(15,7,15,11,"concrete"); w(15,11,15,12.5,"drywall"); w(15,12.5,15,13.5,"door"); w(15,13.5,15,15,"drywall");
+w(18.5,7,18.5,11,"concrete"); w(18.5,11,18.5,15,"drywall"); w(15,11,18.5,11,"concrete");
+w(15.6,12.2,18.0,12.2,"steel"); w(15.6,13.8,18.0,13.8,"steel");
+w(5,11,9,11,"steel");
+const ROOMS=[
+  {name:"受付",r:[0,0,4,5],need:true,guest:true},{name:"応接室",r:[4,0,9,5],need:true,guest:true},
+  {name:"会議室A",r:[9,0,15,5],need:true,guest:true},{name:"会議室B",r:[15,0,19,5],need:true,guest:true},
+  {name:"社長室",r:[19,0,24,5],need:true},{name:"廊下",r:[0,5,24,7],need:true},
+  {name:"執務室",r:[0,7,15,15],need:true},{name:"サーバ室",r:[15,7,18.5,11],need:false},
+  {name:"倉庫",r:[15,11,18.5,15],need:false},{name:"休憩室",r:[18.5,7,24,15],need:true}];
+const DESKS=[[1.5,8.3,6,9.5],[8.5,8.3,13,9.5],[1.5,12.5,6,13.7],[8.5,12.5,13,13.7]];
+const SEATS=[]; for(const [x0,y0,x1,y1] of DESKS){ for(let x=x0+0.6;x<x1;x+=1.1){ SEATS.push({x,y:y0-0.4}); SEATS.push({x,y:y1+0.4}); } }
+const ROUTER={x:17.6,y:7.7}; const P0=-38;
+const roomAt=(x,y)=>ROOMS.find(r=>x>=r.r[0]&&x<=r.r[2]&&y>=r.r[1]&&y<=r.r[3])||null;
+let st;
+function init(){
+  st={aps:[], sel:null, heat:true, gap:true,
+    items:{ printer:{x:3,y:TRAY_Y,label:"プリンタ",col:"#6B5BA8"}, scanner:{x:7,y:TRAY_Y,label:"スキャナ",col:"#8E5BA8"}, server:{x:11,y:TRAY_Y,label:"ファイルサーバ",col:"#3C6E8F"} } };
+}
+init();
+let cache=null;
+function sig(x,y){ let b=-999; for(const a of st.aps) b=Math.max(b,rssi(a,x,y,W,P0)); return b; }
+function compute(){
+  const cell=0.3, nx=Math.ceil(FW/cell), ny=Math.ceil(FH/cell);
+  const grid=new Float32Array(nx*ny);
+  for(let i=0;i<nx;i++)for(let j=0;j<ny;j++) grid[j*nx+i]=st.aps.length?sig((i+.5)*cell,(j+.5)*cell):-999;
+  const rows=ROOMS.map(r=>{ const [x0,y0,x1,y1]=r.r; let n=0,ok=0;
+    for(let i=0;i<nx;i++)for(let j=0;j<ny;j++){ const x=(i+.5)*cell,y=(j+.5)*cell; if(x>x0&&x<x1&&y>y0&&y<y1){ n++; if(grid[j*nx+i]>=-67) ok++; } }
+    return {name:r.name,pct:n?Math.round(100*ok/n):0,ref:!r.need}; });
+  cache={grid,nx,ny,cell,rows};
+}
+function draw(){
+  g.clearRect(0,0,cv.width,cv.height); g.fillStyle="#fff"; g.fillRect(0,0,cv.width,cv.height);
+  const {grid,nx,ny,cell}=cache;
+  if(st.heat||st.gap){
+    const off=document.createElement("canvas"); off.width=nx; off.height=ny; const og=off.getContext("2d"); const id=og.createImageData(nx,ny);
+    for(let i=0;i<nx;i++)for(let j=0;j<ny;j++){
+      const x=(i+.5)*cell,y=(j+.5)*cell, room=roomAt(x,y), lv=level(grid[j*nx+i]); const k=(j*nx+i)*4;
+      let c=null,a=0;
+      if(st.gap&&room&&room.need&&lv>=2){ c=[217,83,79]; a=150; }
+      else if(st.heat&&st.aps.length){ c=LV[lv].c; a=100; }
+      if(c){ id.data[k]=c[0]; id.data[k+1]=c[1]; id.data[k+2]=c[2]; id.data[k+3]=a; }
+    }
+    og.putImageData(id,0,0); const o=toC({x:0,y:0}); g.imageSmoothingEnabled=false; g.drawImage(off,o.x,o.y,nx*cell*PPM,ny*cell*PPM); g.imageSmoothingEnabled=true;
+  }
+  // 机
+  g.fillStyle="#E7DCC8"; for(const [x0,y0,x1,y1] of DESKS){ const a=toC({x:x0,y:y0}); g.fillRect(a.x,a.y,(x1-x0)*PPM,(y1-y0)*PPM); }
+  g.fillStyle="#9AA9AD"; for(const s of SEATS){ const p=toC(s); g.beginPath(); g.arc(p.x,p.y,4,0,7); g.fill(); }
+  // 会議テーブル
+  g.fillStyle="#E7DCC8"; [[10.5,1.5,13.5,3.3],[16,1.6,18,3.2],[5.3,1.6,7.8,3.2],[20.3,1.2,22.8,2.4],[19.5,9,23,10.5],[19.5,12,23,13.5]].forEach(([x0,y0,x1,y1])=>{ const a=toC({x:x0,y:y0}); g.fillRect(a.x,a.y,(x1-x0)*PPM,(y1-y0)*PPM); });
+  // 部屋名
+  g.font="bold 22px 'BIZ UDPGothic','Meiryo',sans-serif"; g.textAlign="center"; g.textBaseline="middle"; g.fillStyle="#1F2A2E";
+  for(const r of ROOMS){ const [x0,y0,x1,y1]=r.r; const p=toC({x:(x0+x1)/2,y:({"廊下":6,"執務室":7.6,"倉庫":14.5,"サーバ室":10.3})[r.name]??(y0+0.55)}); g.fillText(r.name,p.x,p.y); }
+  // 壁
+  for(const wl of W){ const a=toC({x:wl.x1,y:wl.y1}), b=toC({x:wl.x2,y:wl.y2}); g.strokeStyle=MAT[wl.m].color; g.lineWidth=MAT[wl.m].w; g.lineCap="square"; g.beginPath(); g.moveTo(a.x,a.y); g.lineTo(b.x,b.y); g.stroke(); }
+  const en=toC({x:0,y:2.25}); g.font="bold 16px 'BIZ UDPGothic','Meiryo',sans-serif"; g.fillStyle="#1F2A2E"; g.textAlign="right"; g.fillText("入口",en.x-6,en.y); g.textAlign="center";
+  // トレイ
+  const t0=toC({x:0,y:FH+0.35}); g.fillStyle="#EEF5F3"; roundRect(g,t0.x,t0.y,FW*PPM,1.75*PPM,10); g.fill();
+  g.fillStyle="#6B7B80"; g.font="bold 17px 'BIZ UDPGothic','Meiryo',sans-serif"; g.textAlign="left"; g.fillText("置き場所トレイ（ここから間取りへ運ぶ）",t0.x+12,t0.y+16); g.textAlign="center";
+  // 配線（有線機器→ルータ）
+  const rc=toC(ROUTER); g.setLineDash([6,5]); g.strokeStyle="#0E3B43"; g.lineWidth=2;
+  for(const k of ["printer","server","scanner"]){ const it=st.items[k]; if(it.y<FH){ const p=toC(it); g.beginPath(); g.moveTo(rc.x,rc.y); g.lineTo(p.x,p.y); g.stroke(); } }
+  for(const a of st.aps){ const p=toC(a); g.beginPath(); g.moveTo(rc.x,rc.y); g.lineTo(p.x,p.y); g.stroke(); }
+  g.setLineDash([]);
+  badge(g,rc.x,rc.y,"ルータ（光回線）","#0E3B43","#fff",false,18);
+  st.aps.forEach((a,i)=>{ const p=toC(a); badge(g,p.x,p.y,"AP"+(i+1),"#1F8A70","#fff",st.sel==="ap"+i,19); });
+  for(const k of ["printer","scanner","server"]){ const it=st.items[k]; const p=toC(it); badge(g,p.x,p.y,it.label,it.col,"#fff",st.sel===k,19); }
+}
+function updatePanel(){
+  covRows(document.getElementById("oCov"),cache.rows);
+  document.getElementById("oCost").textContent=(st.aps.length*30000).toLocaleString()+"円";
+  const over=st.aps.length>5;
+  document.getElementById("oCount").innerHTML=`（${st.aps.length}台）`+(over?' <span style="color:#D9534F">予算オーバー</span>':"");
+  document.getElementById("oDel").disabled=!(st.sel&&st.sel.startsWith("ap"));
+  document.getElementById("oAdd").disabled=st.aps.length>=8;
+}
+let raf=0; function refresh(){ if(raf) return; raf=requestAnimationFrame(()=>{ raf=0; compute(); draw(); updatePanel(); }); }
+function hit(p){
+  for(const k of ["printer","scanner","server"]){ const c=toC(st.items[k]); if(Math.abs(p.x-c.x)<75&&Math.abs(p.y-c.y)<20) return k; }
+  for(let i=st.aps.length-1;i>=0;i--){ const c=toC(st.aps[i]); if(Math.abs(p.x-c.x)<36&&Math.abs(p.y-c.y)<20) return "ap"+i; }
+  return null;
+}
+let drag=null;
+cv.addEventListener("pointerdown",e=>{ const k=hit(canvasPoint(cv,e)); st.sel=k; if(k){ drag=k; cv.setPointerCapture(e.pointerId); } refresh(); });
+cv.addEventListener("pointermove",e=>{ if(!drag) return; const q=toM(canvasPoint(cv,e));
+  const it=drag.startsWith("ap")?st.aps[+drag.slice(2)]:st.items[drag];
+  it.x=Math.min(FW-.3,Math.max(.3,q.x)); it.y=Math.min(drag.startsWith("ap")?FH-.3:TRAY_Y,Math.max(.3,q.y)); refresh(); });
+cv.addEventListener("pointerup",()=>{ drag=null; });
+document.getElementById("oAdd").onclick=()=>{ st.aps.push({x:7.5+st.aps.length*1.2,y:6}); st.sel="ap"+(st.aps.length-1); refresh(); };
+document.getElementById("oDel").onclick=()=>{ if(st.sel&&st.sel.startsWith("ap")){ st.aps.splice(+st.sel.slice(2),1); st.sel=null; refresh(); } };
+document.getElementById("oHeat").onchange=e=>{ st.heat=e.target.checked; refresh(); };
+document.getElementById("oGap").onchange=e=>{ st.gap=e.target.checked; refresh(); };
+document.getElementById("oReset").onclick=()=>{ init(); document.getElementById("oRes").innerHTML=""; document.getElementById("oHeat").checked=true; document.getElementById("oGap").checked=true; refresh(); };
+document.getElementById("oExample").onclick=()=>{ st.aps=[{x:4,y:9.5},{x:11,y:10.5},{x:6.5,y:3},{x:17,y:3},{x:21.5,y:10}]; st.items.printer.x=7.4; st.items.printer.y=10.3; st.items.scanner.x=7.4; st.items.scanner.y=12; st.items.server.x=16.4; st.items.server.y=9.6; st.sel=null; refresh(); };
+document.getElementById("oChk").onclick=()=>{
+  compute(); const out=[];
+  const add=(c,t)=>out.push(`<li class="${c}">${t}</li>`);
+  const need=cache.rows.filter(r=>!r.ref), bad=need.filter(r=>r.pct<95);
+  if(!st.aps.length) add("ng","✗ アクセスポイントがまだ置かれていません。");
+  else if(!bad.length) add("ok","✓ 電波：社員や来客が使う部屋の、ほぼ全体に電波が届いています。");
+  else add("ng","✗ 電波：「"+bad.map(r=>r.name).join("」「")+"」に届きにくい場所が残っています（赤い所）。");
+  const n=st.aps.length;
+  if(n>5) add("ng",`✗ 費用：${n}台で${(n*3).toString()}万円。予算の15万円を超えています。壁の材質を見て、置き場所を工夫できないかな。`);
+  else if(n>0&&bad.length) add("mid",`△ 費用：${n}台で${n*3}万円（予算15万円）。まずは電波の届かない場所をなくそう。`);
+  else if(n>0) add(n<=4?"ok":"mid",`${n<=4?"✓":"△"} 費用：${n}台で${n*3}万円（予算15万円）。${n<=4?"少ない台数で工夫できています。":"予算内です。もっと減らせるか考えてみよう。"}`);
+  const R=k=>{ const it=st.items[k]; return it.y>=FH?null:roomAt(it.x,it.y); };
+  const sv=R("server");
+  if(!sv) add("mid","△ ファイルサーバが、まだ置かれていません。");
+  else if(sv.name==="サーバ室") add("ok","✓ ファイルサーバ：サーバ室は鍵がかけられ、関係者しか入れません。ルータの近くで、ケーブルで安定してつなげます。");
+  else if(sv.guest) add("ng",`✗ ファイルサーバ：${sv.name}には来客が入ります。会社の大切なデータが入った機器を、だれでも近づける場所に置くのは危険です（盗難・のぞき見・いたずら）。`);
+  else add("mid",`△ ファイルサーバ：${sv.name}は社員なら誰でも入れます。誤って電源を切られたり、持ち出されたりしない場所はどこだろう？`);
+  const pr=R("printer");
+  if(!pr) add("mid","△ プリンタが、まだ置かれていません。");
+  else if(pr.guest) add("ng",`✗ プリンタ：${pr.name}に置くと、印刷した社内の書類が来客の目にふれるおそれがあります。`);
+  else if(pr.name==="執務室"){ const it=st.items.printer; const avg=SEATS.reduce((s,p)=>s+Math.hypot(p.x-it.x,p.y-it.y),0)/SEATS.length;
+    add(avg<=5.5?"ok":"mid",`${avg<=5.5?"✓":"△"} プリンタ：執務室の席からの平均の距離は約${avg.toFixed(1)}m。${avg<=5.5?"みんなが使いやすい場所です。":"端の席の人には少し遠いかもしれません。"}`); }
+  else if(pr.name==="サーバ室") add("mid","△ プリンタ：印刷のたびにサーバ室に入ることになります。サーバ室に入る人は少ないほうが安全です。");
+  else add("mid",`△ プリンタ：${pr.name}だと、社員が印刷物を取りに行くのに不便ではないかな。`);
+  const sc=R("scanner");
+  if(!sc) add("mid","△ スキャナが、まだ置かれていません。");
+  else if(sc.guest) add("ng",`✗ スキャナ：${sc.name}は来客が入ります。読み取る書類（個人情報など）が見られないようにするには？`);
+  else if(sc.name==="執務室"&&pr&&pr.name==="執務室"){ const a=st.items.scanner,b=st.items.printer; const d=Math.hypot(a.x-b.x,a.y-b.y);
+    add(d<=4?"ok":"mid",`${d<=4?"✓":"△"} スキャナ：プリンタとの距離は約${d.toFixed(1)}m。${d<=4?"書類を扱う場所がまとまっています。":"プリンタの近くにまとめると、書類の作業がしやすくなります。"}`); }
+  else add("mid",`△ スキャナ：${sc.name}に置いた理由を説明できるかな？`);
+  add("mid","？ 話し合おう：来客にもWi-Fiを使ってもらうとき、社員用と同じネットワークでよいだろうか？");
+  document.getElementById("oRes").innerHTML=out.join("");
+};
+document.getElementById("lgOffice").innerHTML=legendHTML(["concrete","drywall","glass","door","steeldoor","steel"]);
+refresh();
+window.__office={st,refresh,cache:()=>cache};
+})();
+
+/* タブ */
+document.querySelectorAll(".tab").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("on",t===b));
+  document.querySelectorAll(".panel").forEach(p=>p.classList.toggle("on",p.id==="p-"+b.dataset.p));
+});
+</script>
+</body>
+</html>
